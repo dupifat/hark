@@ -20,8 +20,8 @@ private let gcdTinyASRParallelFor: @convention(c) (
     }
 }
 
-internal enum AppleSiliconConcurrency {
-    static var performanceCoreCount: UInt32 {
+public enum AppleSiliconConcurrency {
+    public static var performanceCoreCount: UInt32 {
         var count: Int32 = 0
         var size = MemoryLayout<Int32>.size
         if sysctlbyname("hw.perflevel0.physicalcpu", &count, &size, nil, 0) == 0, count > 0 {

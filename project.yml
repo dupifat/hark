@@ -1,0 +1,84 @@
+name: hark
+options:
+  bundleIdPrefix: dev.hark
+  deploymentTarget:
+    macOS: "26.0"
+  xcodeVersion: "26.0"
+  defaultConfig: Release
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+packages:
+  TinyASRKit:
+    path: Packages/TinyASRKit
+
+settings:
+  base:
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: NO
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    ENABLE_APP_SANDBOX: NO
+    PRODUCT_NAME: hark
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  hark:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/Hark
+        excludes:
+          - "Resources/Info.plist"
+          - "Resources/Models/**"
+      - path: Sources/Hark/Resources/Models
+        type: folder
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.hark.app
+        INFOPLIST_FILE: Sources/Hark/Resources/Info.plist
+        COMBINE_HIDPI_IMAGES: YES
+        LD_RUNPATH_SEARCH_PATHS:
+          - "$(inherited)"
+          - "@executable_path/../Frameworks"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+    dependencies:
+      - package: TinyASRKit
+        product: TinyASRKit
+      - sdk: AVFoundation.framework
+      - sdk: CoreAudio.framework
+      - sdk: AudioToolbox.framework
+      - sdk: ApplicationServices.framework
+      - sdk: Carbon.framework
+      - sdk: CryptoKit.framework
+    scheme:
+      testTargets:
+        - HarkTests
+
+  HarkTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Tests/HarkTests
+    dependencies:
+      - target: hark
+      - package: TinyASRKit
+        product: TinyASRKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.hark.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/hark.app/Contents/MacOS/hark"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        GENERATE_INFOPLIST_FILE: YES

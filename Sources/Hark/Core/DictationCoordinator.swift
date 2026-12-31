@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import Foundation
 import Observation
@@ -42,6 +43,9 @@ public final class DictationCoordinator {
     /// Soft 5-minute recording cap (cleanly finalizes & inserts).
     public static let softRecordingCapSeconds: TimeInterval = 300
 
+    /// Minimum interval between incremental live-typing flushes into the active app.
+    private static let liveFlushMinInterval: TimeInterval = 0.08
+
     public private(set) var state: DictationState = .idle
     public private(set) var livePreviewText: String = ""
     public private(set) var activeLanguageCode: String = "zh-Hans"
@@ -59,7 +63,14 @@ public final class DictationCoordinator {
 
     private let audioCapture: AudioCaptureService
     private let insertionService: TextInsertionService
+    private let liveInjector: LiveTextInjecting
     private var engine: TinyASREngine?
+
+    // Live incremental insertion & revision state for the active utterance
+    private var liveRevisionTracker = LiveTextRevisionTracker()
+    private var canLiveInsert: Bool = false
+    private var liveTargetPID: pid_t?
+    private var lastLiveFlushUptime: TimeInterval = 0
 
     private var audioStreamContinuation: AsyncStream<[Float]>.Continuation?
     private var audioConsumerTask: Task<Void, Never>?
@@ -74,12 +85,16 @@ public final class DictationCoordinator {
         settings: AppSettings = AppSettings(),
         modelManager: ModelManager = ModelManager(),
         audioCapture: AudioCaptureService = AudioCaptureService(),
-        insertionService: TextInsertionService = TextInsertionService()
+        insertionService: TextInsertionService = TextInsertionService(),
+        liveInjector: LiveTextInjecting? = nil
     ) {
         self.settings = settings
         self.modelManager = modelManager
         self.audioCapture = audioCapture
         self.insertionService = insertionService
+        self.liveInjector = liveInjector ?? LiveTextInjector(pasteFallback: { [weak insertionService] text in
+            await insertionService?.pasteTextWithClipboardRestore(text)
+        })
         self.hotkeyMonitor = HotkeyMonitor(binding: settings.hotkeyBinding)
         self.activeLanguageCode = settings.resolvedStartLanguage()
 
@@ -184,6 +199,13 @@ public final class DictationCoordinator {
         audioLevel = 0
         recordingElapsed = 0
 
+        // Determine if we can safely stream & revise live text directly in the focused app.
+        let focus = AccessibilityHelper.focusedElementContext()
+        canLiveInsert = focus.isAccessibilityTrusted && !focus.isSecureInput && focus.isLikelyEditable
+        liveTargetPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        liveRevisionTracker.reset()
+        lastLiveFlushUptime = 0
+
         let startLang = settings.resolvedStartLanguage()
         let autoDetect = (settings.languageSelection == .auto)
         let candidates = modelManager.installedLanguages(chineseScript: settings.chineseScript)
@@ -225,7 +247,7 @@ public final class DictationCoordinator {
 
         startRecordingClock()
 
-        // Single ordered consumer task ensures strict FIFO audio delivery into TinyASREngine.
+        // Single ordered consumer task ensures strict FIFO audio delivery and serialized live edits.
         audioConsumerTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -242,6 +264,7 @@ public final class DictationCoordinator {
                         guard self.state.isRecording else { break }
                         self.livePreviewText = update.previewText
                         self.activeLanguageCode = update.activeLanguage
+                        await self.applyLiveStreamingUpdate(update)
                     }
                 }
             } catch {
@@ -266,7 +289,7 @@ public final class DictationCoordinator {
 
         finalizingTask = Task { [weak self] in
             guard let self else { return }
-            // Drain any remaining queued audio chunks before running second pass.
+            // Drain any remaining queued audio chunks and live edits before running second pass.
             await consumer?.value
             guard !Task.isCancelled, self.state == .finalizing else { return }
             guard let engine = self.engine else {
@@ -284,7 +307,17 @@ public final class DictationCoordinator {
                 self.activeLanguageCode = result.language
 
                 let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let stillSameTargetApp = self.canLiveInsert
+                    && NSWorkspace.shared.frontmostApplication?.processIdentifier == self.liveTargetPID
+
                 guard !trimmed.isEmpty else {
+                    // Clean up any provisional noise characters if second pass determined silence.
+                    if stillSameTargetApp && !self.liveRevisionTracker.emittedText.isEmpty {
+                        let cleanup = self.liveRevisionTracker.computeDelta(for: "")
+                        if !cleanup.isEmpty {
+                            await self.liveInjector.apply(deleteCount: cleanup.deleteCount, insertText: "")
+                        }
+                    }
                     self.transitionToIdle()
                     return
                 }
@@ -292,16 +325,29 @@ public final class DictationCoordinator {
                 self.lastTranscript = trimmed
                 self.livePreviewText = trimmed
 
-                let outcome = await self.insertionService.insert(trimmed)
-                guard !Task.isCancelled else { return }
-
-                switch outcome {
-                case .pasted:
+                if stillSameTargetApp {
+                    // Polish any final punctuation/homophone/paragraph revisions incrementally in place.
+                    let finalDelta = self.liveRevisionTracker.computeDelta(for: trimmed)
+                    if !finalDelta.isEmpty {
+                        await self.liveInjector.apply(
+                            deleteCount: finalDelta.deleteCount,
+                            insertText: finalDelta.insertText
+                        )
+                    }
                     self.state = .feedback(.inserted)
                     self.scheduleDismiss(after: .milliseconds(160))
-                case .copiedFallback(let reason):
-                    self.state = .feedback(.copied(reason: reason))
-                    self.scheduleDismiss(after: .milliseconds(1300))
+                } else {
+                    let outcome = await self.insertionService.insert(trimmed)
+                    guard !Task.isCancelled else { return }
+
+                    switch outcome {
+                    case .pasted:
+                        self.state = .feedback(.inserted)
+                        self.scheduleDismiss(after: .milliseconds(160))
+                    case .copiedFallback(let reason):
+                        self.state = .feedback(.copied(reason: reason))
+                        self.scheduleDismiss(after: .milliseconds(1300))
+                    }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -331,6 +377,29 @@ public final class DictationCoordinator {
 
     // MARK: - Private Helpers
 
+    private func applyLiveStreamingUpdate(_ update: StreamingUpdate) async {
+        guard canLiveInsert else { return }
+
+        // If the user switched focus to another application mid-recording, stop revising
+        // the previous app so we never send Backspaces into the wrong window.
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != liveTargetPID {
+            canLiveInsert = false
+            return
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        if !update.didSwitchLanguage && (now - lastLiveFlushUptime) < Self.liveFlushMinInterval {
+            return
+        }
+
+        let target = LiveTextRevisionTracker.sanitizeLiveStreamingText(update.previewText)
+        let delta = liveRevisionTracker.computeDelta(for: target)
+        guard !delta.isEmpty else { return }
+
+        lastLiveFlushUptime = now
+        await liveInjector.apply(deleteCount: delta.deleteCount, insertText: delta.insertText)
+    }
+
     private func wireHotkeyCallbacks() {
         hotkeyMonitor.onStartPushToTalk = { [weak self] in
             self?.startDictation(mode: .pushToTalk)
@@ -343,6 +412,10 @@ public final class DictationCoordinator {
         }
         hotkeyMonitor.onCancelDictation = { [weak self] in
             self?.cancelDictation()
+        }
+        hotkeyMonitor.onUserManualKeyPress = { [weak self] in
+            // Protect any manual user edits during dictation from subsequent ASR backspaces.
+            self?.liveRevisionTracker.lockCurrentText()
         }
     }
 
@@ -393,6 +466,9 @@ public final class DictationCoordinator {
         livePreviewText = ""
         audioLevel = 0
         recordingElapsed = 0
+        canLiveInsert = false
+        liveTargetPID = nil
+        liveRevisionTracker.reset()
         onHideHUD?()
     }
 }

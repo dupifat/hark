@@ -72,6 +72,9 @@ jobs:
       - name: Fetch and verify bundled models
         run: ./scripts/fetch-models.sh
 
+      - name: Generate macOS AppIcon asset catalog
+        run: ./scripts/build-appicon.sh
+
       - name: Generate Xcode project with XcodeGen
         run: xcodegen generate
 

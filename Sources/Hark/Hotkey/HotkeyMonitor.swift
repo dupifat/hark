@@ -12,6 +12,7 @@ public final class HotkeyMonitor {
     public var onStartHandsFree: (@MainActor () -> Void)?
     public var onStopDictation: (@MainActor () -> Void)?
     public var onCancelDictation: (@MainActor () -> Void)?
+    public var onUserManualKeyPress: (@MainActor () -> Void)?
 
     /// When true, the monitor pauses firing dictation actions (e.g. while recording a new hotkey in Settings).
     public var isSuspendedForRecording: Bool = false
@@ -109,6 +110,11 @@ public final class HotkeyMonitor {
         type: CGEventType,
         event: CGEvent
     ) -> Unmanaged<CGEvent>? {
+        // Ignore our own synthetic live-typing / backspace / Cmd+V events.
+        if event.getIntegerValueField(.eventSourceUserData) == LiveTextInjector.syntheticEventTag {
+            return Unmanaged.passUnretained(event)
+        }
+
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags.intersection(HotkeyBinding.relevantModifierMask)
         let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
@@ -173,6 +179,8 @@ public final class HotkeyMonitor {
                 // Any regular key while modifier is pending suppresses dictation (e.g. Option+Backspace).
                 if self.stateMachine.state != .idle && !self.stateMachine.isDictationActive {
                     self.execute(self.stateMachine.handle(.otherKeyPressed))
+                } else if self.stateMachine.isDictationActive {
+                    self.onUserManualKeyPress?()
                 }
             }
             return false
@@ -187,6 +195,8 @@ public final class HotkeyMonitor {
                     return true // Swallow bound key combo
                 } else if self.stateMachine.state != .idle && !self.stateMachine.isDictationActive {
                     self.execute(self.stateMachine.handle(.otherKeyPressed))
+                } else if self.stateMachine.isDictationActive {
+                    self.onUserManualKeyPress?()
                 }
             } else if type == .keyUp && keyCode == self.binding.keyCode && self.isHotkeyCurrentlyDown {
                 self.isHotkeyCurrentlyDown = false

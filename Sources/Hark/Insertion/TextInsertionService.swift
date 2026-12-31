@@ -70,12 +70,25 @@ public final class TextInsertionService {
         return .pasted
     }
 
+    public func pasteTextWithClipboardRestore(_ text: String) async {
+        let previousSnapshot = pasteboard.captureSnapshot()
+        let writtenChangeCount = pasteboard.writeText(text, transient: true)
+        guard pasteTrigger() else {
+            _ = pasteboard.writeText(text, transient: false)
+            return
+        }
+        try? await Task.sleep(for: restoreDelay)
+        if pasteboard.changeCount == writtenChangeCount {
+            pasteboard.restoreSnapshot(previousSnapshot)
+        }
+    }
+
     public func copyDirectlyToClipboard(_ text: String) {
         _ = pasteboard.writeText(text, transient: false)
     }
 
     public static func sendSyntheticCmdV() -> Bool {
-        guard let source = CGEventSource(stateID: .hidSystemState),
+        guard let source = CGEventSource(stateID: .privateState),
               let keyDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false)
         else {
@@ -83,6 +96,8 @@ public final class TextInsertionService {
         }
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
+        keyDown.setIntegerValueField(.eventSourceUserData, value: LiveTextInjector.syntheticEventTag)
+        keyUp.setIntegerValueField(.eventSourceUserData, value: LiveTextInjector.syntheticEventTag)
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
         return true

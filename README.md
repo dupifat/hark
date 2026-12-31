@@ -37,6 +37,7 @@ git clone --recurse-submodules https://github.com/dupifat/hark.git
 cd hark
 ./scripts/build-tinyasr.sh
 ./scripts/fetch-models.sh
+./scripts/build-appicon.sh
 xcodegen generate
 xcodebuild -project hark.xcodeproj -scheme hark -configuration Release build
 ```

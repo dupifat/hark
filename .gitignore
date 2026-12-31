@@ -14,9 +14,10 @@ playground.xcworkspace
 .build/
 .swiftpm/
 
-# Build & Generated Artifacts (populated by scripts/build-tinyasr.sh & scripts/fetch-models.sh)
+# Build & Generated Artifacts (populated by scripts/build-tinyasr.sh, fetch-models.sh & build-appicon.sh)
 build/
 Packages/TinyASRKit/TinyASR.xcframework/
+Sources/Hark/Resources/Assets.xcassets/
 Sources/Hark/Resources/Models/*
 !Sources/Hark/Resources/Models/.gitkeep
 

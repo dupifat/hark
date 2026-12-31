@@ -36,6 +36,7 @@ targets:
       - path: Sources/Hark
         excludes:
           - "Resources/Info.plist"
+          - "Resources/AppIcon-master.jpg"
           - "Resources/Models/**"
       - path: Sources/Hark/Resources/Models
         type: folder
@@ -47,6 +48,7 @@ targets:
         PRODUCT_NAME: hark
         PRODUCT_BUNDLE_IDENTIFIER: dev.hark.app
         INFOPLIST_FILE: Sources/Hark/Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         COMBINE_HIDPI_IMAGES: YES
         LD_RUNPATH_SEARCH_PATHS:
           - "$(inherited)"

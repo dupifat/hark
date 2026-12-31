@@ -109,75 +109,91 @@ public final class HotkeyMonitor {
         type: CGEventType,
         event: CGEvent
     ) -> Unmanaged<CGEvent>? {
+        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        let flags = event.flags.intersection(HotkeyBinding.relevantModifierMask)
+        let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+
         // Because the tap is attached to CFRunLoopGetMain(), this executes on the main thread.
-        return MainActor.assumeIsolated {
-            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-                if let tap = self.eventTap {
-                    CGEvent.tapEnable(tap: tap, enable: true)
-                }
-                return Unmanaged.passUnretained(event)
+        let shouldSwallow: Bool = MainActor.assumeIsolated {
+            self.processTapEvent(
+                type: type,
+                keyCode: keyCode,
+                flags: flags,
+                isRepeat: isRepeat
+            )
+        }
+        return shouldSwallow ? nil : Unmanaged.passUnretained(event)
+    }
+
+    private func processTapEvent(
+        type: CGEventType,
+        keyCode: UInt16,
+        flags: CGEventFlags,
+        isRepeat: Bool
+    ) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap = self.eventTap {
+                CGEvent.tapEnable(tap: tap, enable: true)
             }
+            return false
+        }
 
-            guard !self.isSuspendedForRecording else {
-                return Unmanaged.passUnretained(event)
-            }
+        guard !self.isSuspendedForRecording else {
+            return false
+        }
 
-            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-            let flags = event.flags.intersection(HotkeyBinding.relevantModifierMask)
-            let now = ProcessInfo.processInfo.systemUptime
+        let now = ProcessInfo.processInfo.systemUptime
 
-            // Escape cancels active dictation and is swallowed so it doesn't close target dialogs.
-            if type == .keyDown && Int(keyCode) == kVK_Escape && self.stateMachine.isDictationActive {
-                let actions = self.stateMachine.handle(.escapePressed)
-                self.execute(actions)
-                return nil
-            }
+        // Escape cancels active dictation and is swallowed so it doesn't close target dialogs.
+        if type == .keyDown && Int(keyCode) == kVK_Escape && self.stateMachine.isDictationActive {
+            let actions = self.stateMachine.handle(.escapePressed)
+            self.execute(actions)
+            return true
+        }
 
-            switch self.binding.kind {
-            case .modifierOnly:
-                if type == .flagsChanged {
-                    if keyCode == self.binding.keyCode {
-                        let isPressed = flags.contains(self.binding.modifierFlags)
-                        // Ensure no other modifiers are held simultaneously.
-                        let onlyThisModifier = flags.subtracting(self.binding.modifierFlags).isEmpty
-                        if isPressed && onlyThisModifier && !self.isHotkeyCurrentlyDown {
-                            self.isHotkeyCurrentlyDown = true
-                            self.execute(self.stateMachine.handle(.hotkeyDown(at: now)))
-                        } else if !isPressed && self.isHotkeyCurrentlyDown {
-                            self.isHotkeyCurrentlyDown = false
-                            self.execute(self.stateMachine.handle(.hotkeyUp(at: now)))
-                        }
-                    } else if self.isHotkeyCurrentlyDown {
-                        // Another modifier key was pressed -> treat as chord, suppress dictation.
-                        self.execute(self.stateMachine.handle(.otherKeyPressed))
+        switch self.binding.kind {
+        case .modifierOnly:
+            if type == .flagsChanged {
+                if keyCode == self.binding.keyCode {
+                    let isPressed = flags.contains(self.binding.modifierFlags)
+                    // Ensure no other modifiers are held simultaneously.
+                    let onlyThisModifier = flags.subtracting(self.binding.modifierFlags).isEmpty
+                    if isPressed && onlyThisModifier && !self.isHotkeyCurrentlyDown {
+                        self.isHotkeyCurrentlyDown = true
+                        self.execute(self.stateMachine.handle(.hotkeyDown(at: now)))
+                    } else if !isPressed && self.isHotkeyCurrentlyDown {
+                        self.isHotkeyCurrentlyDown = false
+                        self.execute(self.stateMachine.handle(.hotkeyUp(at: now)))
                     }
-                } else if type == .keyDown {
-                    // Any regular key while modifier is pending suppresses dictation (e.g. Option+Backspace).
-                    if self.stateMachine.state != .idle && !self.stateMachine.isDictationActive {
-                        self.execute(self.stateMachine.handle(.otherKeyPressed))
-                    }
+                } else if self.isHotkeyCurrentlyDown {
+                    // Another modifier key was pressed -> treat as chord, suppress dictation.
+                    self.execute(self.stateMachine.handle(.otherKeyPressed))
                 }
-                return Unmanaged.passUnretained(event)
-
-            case .keyCombo:
-                let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
-                if type == .keyDown && !isRepeat {
-                    if keyCode == self.binding.keyCode && flags == self.binding.modifierFlags {
-                        if !self.isHotkeyCurrentlyDown {
-                            self.isHotkeyCurrentlyDown = true
-                            self.execute(self.stateMachine.handle(.hotkeyDown(at: now)))
-                        }
-                        return nil // Swallow bound key combo
-                    } else if self.stateMachine.state != .idle && !self.stateMachine.isDictationActive {
-                        self.execute(self.stateMachine.handle(.otherKeyPressed))
-                    }
-                } else if type == .keyUp && keyCode == self.binding.keyCode && self.isHotkeyCurrentlyDown {
-                    self.isHotkeyCurrentlyDown = false
-                    self.execute(self.stateMachine.handle(.hotkeyUp(at: now)))
-                    return nil
+            } else if type == .keyDown {
+                // Any regular key while modifier is pending suppresses dictation (e.g. Option+Backspace).
+                if self.stateMachine.state != .idle && !self.stateMachine.isDictationActive {
+                    self.execute(self.stateMachine.handle(.otherKeyPressed))
                 }
-                return Unmanaged.passUnretained(event)
             }
+            return false
+
+        case .keyCombo:
+            if type == .keyDown && !isRepeat {
+                if keyCode == self.binding.keyCode && flags == self.binding.modifierFlags {
+                    if !self.isHotkeyCurrentlyDown {
+                        self.isHotkeyCurrentlyDown = true
+                        self.execute(self.stateMachine.handle(.hotkeyDown(at: now)))
+                    }
+                    return true // Swallow bound key combo
+                } else if self.stateMachine.state != .idle && !self.stateMachine.isDictationActive {
+                    self.execute(self.stateMachine.handle(.otherKeyPressed))
+                }
+            } else if type == .keyUp && keyCode == self.binding.keyCode && self.isHotkeyCurrentlyDown {
+                self.isHotkeyCurrentlyDown = false
+                self.execute(self.stateMachine.handle(.hotkeyUp(at: now)))
+                return true
+            }
+            return false
         }
     }
 

@@ -15,8 +15,8 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
-import urllib.request
 
 manifest_path, cache_dir, vendor_models_dir, out_dir = sys.argv[1:5]
 
@@ -58,9 +58,18 @@ for item in items:
         url = base_url + gz_name
         tmp_gz = cached_gz + ".tmp"
         print(f"==> Downloading {url}")
-        req = urllib.request.Request(url, headers={"User-Agent": "hark-build/1.0"})
-        with urllib.request.urlopen(req) as resp, open(tmp_gz, "wb") as dst:
-            shutil.copyfileobj(resp, dst, length=1024 * 1024)
+        subprocess.run(
+            [
+                "curl",
+                "-fSL",
+                "--retry", "3",
+                "--retry-delay", "2",
+                "-A", "hark-build/1.0",
+                "-o", tmp_gz,
+                url,
+            ],
+            check=True,
+        )
         actual_sha = sha256_file(tmp_gz)
         if actual_sha != expected_sha:
             os.remove(tmp_gz)

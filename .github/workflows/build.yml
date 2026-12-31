@@ -76,22 +76,36 @@ jobs:
         run: xcodegen generate
 
       - name: Run TinyASRKit Swift package tests
-        run: swift test --package-path Packages/TinyASRKit
+        run: |
+          set -o pipefail
+          if ! swift test --package-path Packages/TinyASRKit 2>&1 | tee /tmp/tinyasr-test.log; then
+            grep -E "(error:|fatal error:|failed|XCTAssert)" /tmp/tinyasr-test.log | head -n 15 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
 
       - name: Run HarkTests (xcodebuild test)
         run: |
-          xcodebuild test \
+          set -o pipefail
+          if ! xcodebuild test \
             -project hark.xcodeproj \
             -scheme hark \
             -configuration Debug \
             -destination "platform=macOS,arch=arm64" \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="-" \
-            DEVELOPMENT_TEAM=""
+            DEVELOPMENT_TEAM="" 2>&1 | tee /tmp/hark-test.log; then
+            grep -E "(error:|fatal error:|failed|XCTAssert)" /tmp/hark-test.log | head -n 15 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
 
       - name: Build Release hark.app (arm64, ad-hoc signed)
         run: |
-          xcodebuild build \
+          set -o pipefail
+          if ! xcodebuild build \
             -project hark.xcodeproj \
             -scheme hark \
             -configuration Release \
@@ -99,7 +113,12 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="-" \
-            DEVELOPMENT_TEAM=""
+            DEVELOPMENT_TEAM="" 2>&1 | tee /tmp/hark-release.log; then
+            grep -E "(error:|fatal error:|failed)" /tmp/hark-release.log | head -n 15 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
 
       - name: Package hark-macos-arm64.zip
         run: |

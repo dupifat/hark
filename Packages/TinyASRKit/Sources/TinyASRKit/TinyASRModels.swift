@@ -50,9 +50,10 @@ public final class TinyASRModelPack: @unchecked Sendable {
         threads: UInt32 = AppleSiliconConcurrency.performanceCoreCount
     ) throws {
         var errBuf = [CChar](repeating: 0, count: 512)
+        let errLen = errBuf.count
         let loaded = asrPath.path.withCString { asrCStr in
             vadPath.path.withCString { vadCStr in
-                tinyasr_load_file(asrCStr, vadCStr, &errBuf, errBuf.count)
+                tinyasr_load_file(asrCStr, vadCStr, &errBuf, errLen)
             }
         }
         guard let handle = loaded else {
@@ -62,8 +63,9 @@ public final class TinyASRModelPack: @unchecked Sendable {
 
         if let paraPath {
             var paraErr = [CChar](repeating: 0, count: 512)
+            let paraErrLen = paraErr.count
             let ok = paraPath.path.withCString { paraCStr in
-                tinyasr_set_para_file(handle, paraCStr, &paraErr, paraErr.count)
+                tinyasr_set_para_file(handle, paraCStr, &paraErr, paraErrLen)
             }
             if ok != 1 {
                 tinyasr_free(handle)
@@ -110,8 +112,9 @@ public final class TinyASRModelPack: @unchecked Sendable {
         beam: UInt32 = 4
     ) throws -> [TinyASRWord] {
         var errBuf = [CChar](repeating: 0, count: 512)
+        let errLen = errBuf.count
         let filePtr = language.withCString { langCStr in
-            tinyasr_file_new(handle, langCStr, beam, &errBuf, errBuf.count)
+            tinyasr_file_new(handle, langCStr, beam, &errBuf, errLen)
         }
         guard let filePtr else {
             let reason = String(cString: errBuf)
@@ -164,8 +167,9 @@ public final class TinyASRStreamingSession: @unchecked Sendable {
         lowCPU: Bool
     ) throws {
         var errBuf = [CChar](repeating: 0, count: 512)
+        let errLen = errBuf.count
         let ptr = language.withCString { langCStr in
-            tinyasr_session_new(model.handle, langCStr, nil, beam, lowCPU ? 1 : 0, &errBuf, errBuf.count)
+            tinyasr_session_new(model.handle, langCStr, nil, beam, lowCPU ? 1 : 0, &errBuf, errLen)
         }
         guard let ptr else {
             let reason = String(cString: errBuf)

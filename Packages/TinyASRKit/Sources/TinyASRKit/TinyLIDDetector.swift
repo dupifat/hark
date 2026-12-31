@@ -82,12 +82,13 @@ public final class TinyLIDDetector: @unchecked Sendable {
         guard !samples.isEmpty else { return nil }
         let candidateList = candidates.joined(separator: ",")
         var langBuf = [CChar](repeating: 0, count: 64)
+        let langBufLen = langBuf.count
         var prob: Float = 0
 
         let status: Int32 = samples.withUnsafeBufferPointer { buf in
             guard let base = buf.baseAddress else { return -1 }
             return candidateList.withCString { candCStr in
-                tinylid_detect(handle, base, buf.count, candCStr, &langBuf, langBuf.count, &prob)
+                tinylid_detect(handle, base, buf.count, candCStr, &langBuf, langBufLen, &prob)
             }
         }
         guard status == 1 else { return nil }

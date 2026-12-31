@@ -24,7 +24,6 @@ settings:
     DEVELOPMENT_TEAM: ""
     ENABLE_HARDENED_RUNTIME: NO
     ENABLE_APP_SANDBOX: NO
-    PRODUCT_NAME: hark
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
 
@@ -45,6 +44,7 @@ targets:
         buildPhase: resources
     settings:
       base:
+        PRODUCT_NAME: hark
         PRODUCT_BUNDLE_IDENTIFIER: dev.hark.app
         INFOPLIST_FILE: Sources/Hark/Resources/Info.plist
         COMBINE_HIDPI_IMAGES: YES
@@ -78,6 +78,7 @@ targets:
         product: TinyASRKit
     settings:
       base:
+        PRODUCT_NAME: HarkTests
         PRODUCT_BUNDLE_IDENTIFIER: dev.hark.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/hark.app/Contents/MacOS/hark"
         BUNDLE_LOADER: "$(TEST_HOST)"

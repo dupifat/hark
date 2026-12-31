@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Sources/Hark/Resources/AppIcon-master.jpg" width="128" alt="hark logo" />
+  <img src="docs/logo.png" width="128" alt="hark logo" />
 </p>
 
 <h1 align="center">hark</h1>

@@ -14,7 +14,7 @@ public protocol LiveTextInjecting: AnyObject {
 public final class LiveTextInjector: LiveTextInjecting {
     /// Magic user-data tag ("HARK") attached to all synthetic CGEvents so HotkeyMonitor
     /// ignores our own injected keystrokes and distinguishes them from real user typing.
-    public static let syntheticEventTag: Int64 = 0x4841524B
+    public nonisolated static let syntheticEventTag: Int64 = 0x4841524B
 
     private let pasteFallback: (@MainActor (String) async -> Void)?
 
@@ -96,7 +96,7 @@ public final class LiveTextInjector: LiveTextInjecting {
 
     /// Splits a Swift `String` into UTF-16 code unit slices of at most `maxUnitsPerChunk`,
     /// never splitting a surrogate pair across two CGEvents.
-    public static func utf16Chunks(of text: String, maxUnitsPerChunk: Int = 16) -> [[UniChar]] {
+    public nonisolated static func utf16Chunks(of text: String, maxUnitsPerChunk: Int = 16) -> [[UniChar]] {
         let units = Array(text.utf16)
         guard !units.isEmpty else { return [] }
         let limit = max(2, maxUnitsPerChunk)
